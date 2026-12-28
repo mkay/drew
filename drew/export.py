@@ -136,8 +136,12 @@ def save_dir(settings):
     return temp_save_dir() or default_save_dir(settings)
 
 
-def default_save_path(settings, fmt="png"):
-    """<folder>/<prefix>-YYYYMMDD-HHMMSS.png — never collides with the input."""
-    directory = save_dir(settings)
+def default_name(settings, fmt="png"):
+    """<prefix>-YYYYMMDD-HHMMSS.png"""
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    return directory / f"{settings.get('filename_prefix')}-{stamp}{FORMATS[fmt][1]}"
+    return f"{settings.get('filename_prefix')}-{stamp}{FORMATS[fmt][1]}"
+
+
+def default_save_path(settings, fmt="png"):
+    """The default name in the save folder — never collides with the input."""
+    return save_dir(settings) / default_name(settings, fmt)

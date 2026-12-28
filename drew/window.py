@@ -8,7 +8,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from drew import APP_NAME
 from drew.i18n import _
-from drew import export, resize
+from drew import export, resize, scripts
 from drew.canvas import MARGIN, Canvas
 from drew.document import Document
 from drew.model import Crop
@@ -129,6 +129,16 @@ class Window(Adw.ApplicationWindow):
         menu.append_section(None, output)
         pin = Gio.Menu()
         pin.append(_("Pin to Screen"), "win.pin")
+        # Filled in when the menu opens, from what is in the folder then.
+        self._script_names = None
+        self._script_section = Gio.Menu()
+        script_menu = Gio.Menu()
+        script_menu.append_section(None, self._script_section)
+        script_folder = Gio.Menu()
+        script_folder.append(_("Open Scripts Folder"), "win.open-scripts")
+        script_menu.append_section(None, script_folder)
+        pin.append_submenu(_("Scripts"), script_menu)
+        self._update_scripts()
         menu.append_section(None, pin)
         history = Gio.Menu()
         history.append(_("Undo"), "win.undo")
@@ -152,6 +162,7 @@ class Window(Adw.ApplicationWindow):
         menu.append_section(None, settings)
         menu_button = Gtk.MenuButton(icon_name="drew-menu-symbolic",
                                      menu_model=menu, primary=True)
+        menu_button.connect("notify::active", self._update_scripts)
         header.pack_end(menu_button)
 
         self.canvas = Canvas()
@@ -212,6 +223,7 @@ class Window(Adw.ApplicationWindow):
             self.lookup_action(name).set_enabled(has_doc)
         self.lookup_action("copy").set_enabled(has_doc)
         self.lookup_action("pin").set_enabled(has_doc)
+        self.lookup_action("run-script").set_enabled(has_doc)
         self.lookup_action("resize").set_enabled(has_doc)
         self.lookup_action("resize-custom").set_enabled(has_doc)
         # Each image starts at its own size.
@@ -272,6 +284,7 @@ class Window(Adw.ApplicationWindow):
             ("copy", self._on_copy),
             ("pin", self._on_pin),
             ("resize-custom", self._on_resize_custom),
+            ("open-scripts", self._on_open_scripts),
             ("undo", lambda *_: self.canvas.undo()),
             ("redo", lambda *_: self.canvas.redo()),
             ("zoom-in", lambda *_: self.canvas.zoom_by(1.25)),
@@ -287,6 +300,10 @@ class Window(Adw.ApplicationWindow):
             "tool", GLib.VariantType("s"), GLib.Variant("s", "select"))
         tool.connect("change-state", self._on_tool_action)
         self.add_action(tool)
+
+        script = Gio.SimpleAction.new("run-script", GLib.VariantType("s"))
+        script.connect("activate", self._on_run_script)
+        self.add_action(script)
 
         size = Gio.SimpleAction.new_stateful(
             "resize", GLib.VariantType("s"), GLib.Variant("s", ""))
@@ -423,6 +440,53 @@ class Window(Adw.ApplicationWindow):
         on_changed()
         dialog.set_focus(entry)
         dialog.present(self)
+
+    # --------------------------------------------------------------- scripts
+
+    def _update_scripts(self, *_args):
+        names = scripts.names(self.settings)
+        if names == self._script_names:
+            return
+        self._script_names = names
+        self._script_section.remove_all()
+        for name in names:
+            # A single underscore would be taken for a mnemonic.
+            item = Gio.MenuItem.new(name.replace("_", "__"), None)
+            item.set_action_and_target_value("win.run-script",
+                                             GLib.Variant("s", name))
+            self._script_section.append_item(item)
+
+    def _on_run_script(self, _action, target):
+        name = target.get_string()
+
+        def failed(message):
+            text = _("{script} failed: {error}") if message \
+                else _("{script} failed")
+            # Not ours to trust as markup.
+            self._toasts.add_toast(Adw.Toast(
+                title=text.format(script=name, error=message),
+                use_markup=False))
+
+        try:
+            scripts.run(self.settings, self.doc, name, failed)
+        except (GLib.Error, OSError) as e:
+            failed(getattr(e, "message", None) or str(e))
+
+    def _on_open_scripts(self, *_args):
+        folder = scripts.folder(self.settings)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            self._toast(_("Could not open folder: {error}").format(error=e))
+            return
+        launcher = Gtk.FileLauncher(file=Gio.File.new_for_path(str(folder)))
+        launcher.launch(self, None, self._on_scripts_opened)
+
+    def _on_scripts_opened(self, launcher, result):
+        try:
+            launcher.launch_finish(result)
+        except GLib.Error as e:
+            self._toast(_("Could not open folder: {error}").format(error=e.message))
 
     def _on_zoom_changed(self, _canvas, zoom):
         if self.doc is None:
