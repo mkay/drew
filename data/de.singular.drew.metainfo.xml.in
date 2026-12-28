@@ -32,6 +32,12 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.7.0" date="2026-12-28">
+      <description>
+        <p>Resize, in the menu: save, copy or pin the image at 75%, 50%, 25%, a common width, or a custom size such as 600w, 800h, 20% or 1200x800. The header shows the resulting size while it is active.</p>
+        <p>Scripts: every executable in ~/.config/drew/scripts shows up in the menu and runs on the finished image, for uploads or anything else Drew doesn't do itself.</p>
+      </description>
+    </release>
     <release version="0.6.0" date="2026-11-25">
       <description>
         <p>Save to Temp Folder, in the menu next to the Save button: pick a folder once and every following Save lands there, even from new Drew windows, until you reset it or log out. A folder icon beside Save shows while it is active.</p>
