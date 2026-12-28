@@ -41,6 +41,10 @@ Without `-o`, Ctrl+S writes `~/Pictures/screenshot-YYYYMMDD-HHMMSS.png` — fold
 
 Ctrl+D duplicates the selection, offset a little so you can drag the copy away (also in the right-click menu). Delete removes the selection, Esc deselects, arrow keys nudge (Shift = 10 px). Page Up / Page Down raise or lower the selected shape one step, Home / End bring it to the front or send it to the back; the same is in the right-click menu on a shape. Ctrl+Z / Ctrl+Shift+Z undo and redo, Ctrl+C copies the annotated image to the clipboard. Ctrl+scroll zooms around the pointer, Ctrl+plus/minus step, Ctrl+1 is actual size, Ctrl+0 fits the window again; middle-drag pans. The swatch button holds the properties of whatever is selected — or of the tool about to draw: colour and line width for arrows and lines, fill for rectangles and ellipses, text size, marker size, highlighter opacity, spotlight dim, blur radius, pixelate block size. Changing a value restyles the selection and becomes the default for the next shape. Fill turns rectangles and ellipses solid and puts text on a rounded chip.
 
+## Resize
+
+*Resize* in the menu sets the size of the output: 75%, 50%, 25%, a common width, or *Custom…* for anything else — `600w` (width), `800h` (height), `20%`, or `1200x800` (fits inside that box). The proportions always stay. It is applied last, after the crop and with the annotations in place, whenever you save, copy or pin; the editor keeps showing the full-size image, and the resulting size appears in the header. *Original Size* turns it off, and every image you open starts without it.
+
 ## Pin to Screen
 
 Ctrl+P (or Pin to Screen in the menu, or `drew --pin`) puts the image on screen by itself — no window frame, no toolbar — to drag around and see how an element would look somewhere else. Drag to move it, arrow keys nudge (Shift = 10 px). Drag a corner to resize it, or use Ctrl+scroll (fine) and Ctrl+plus/minus (coarse); Ctrl+0 brings it back to 1:1. Shift+scroll changes its opacity. Esc or a double-click closes it. Pin as many as you like; they stay open after the editor closes. At 1:1 a pin shows the capture's own pixels, whatever the monitor's scale.
@@ -56,7 +60,7 @@ If captures come out with a thin dark edge, the compositor is still fading out s
 - Python 3.10+
 - GTK 4, libadwaita 1.7+
 - PyGObject, pycairo, gdk-pixbuf
-- Pillow (blur and pixelate)
+- Pillow (blur, pixelate and resize)
 - gtk4-layer-shell (optional; keeps pinned images on top)
 - Meson, Ninja, gettext (build)
 

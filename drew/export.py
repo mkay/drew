@@ -13,6 +13,7 @@ import gi
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, GObject
 
+from drew.filters import scale_surface
 from drew.render import render
 
 #: Pixbuf writer name and file extension per supported output format.
@@ -23,22 +24,36 @@ FORMATS = {
 
 
 def render_to_pixbuf(doc, fmt="png"):
-    # JPEG has no alpha, and the encoder rejects RGBA input outright, so
-    # render onto an opaque surface (white behind any transparency) and let
-    # pixbuf_get_from_surface produce an RGB pixbuf from it.
-    opaque = fmt == "jpeg"
     x, y, width, height = doc.output_bounds()
-    surface = cairo.ImageSurface(
-        cairo.FORMAT_RGB24 if opaque else cairo.FORMAT_ARGB32, width, height)
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
     cr = cairo.Context(surface)
-    if opaque:
-        cr.set_source_rgb(1, 1, 1)
-        cr.paint()
     # The crop frame, if any, becomes the origin.
     cr.translate(-x, -y)
     render(cr, doc)
     surface.flush()
+    # Resize the finished picture, so annotations keep their proportions.
+    size = doc.output_size()
+    if size != (width, height):
+        width, height = size
+        surface = scale_surface(surface, width, height)
+    if fmt == "jpeg":
+        surface = _flatten(surface)
     return Gdk.pixbuf_get_from_surface(surface, 0, 0, width, height)
+
+
+def _flatten(source):
+    """`source` on white, without alpha: JPEG has none, and the encoder
+    rejects RGBA input outright. From an opaque surface
+    pixbuf_get_from_surface produces an RGB pixbuf."""
+    surface = cairo.ImageSurface(cairo.FORMAT_RGB24, source.get_width(),
+                                 source.get_height())
+    cr = cairo.Context(surface)
+    cr.set_source_rgb(1, 1, 1)
+    cr.paint()
+    cr.set_source_surface(source, 0, 0)
+    cr.paint()
+    surface.flush()
+    return surface
 
 
 def copy_to_clipboard(doc, clipboard):

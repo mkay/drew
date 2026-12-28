@@ -19,6 +19,7 @@ drew_sources = [
   'pin.py',
   'preferences.py',
   'render.py',
+  'resize.py',
   'settings.py',
   'stylebox.py',
   'tools.py',

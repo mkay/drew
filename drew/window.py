@@ -8,7 +8,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from drew import APP_NAME
 from drew.i18n import _
-from drew import export
+from drew import export, resize
 from drew.canvas import MARGIN, Canvas
 from drew.document import Document
 from drew.model import Crop
@@ -37,6 +37,8 @@ TOOLS = [
 HEADER_HEIGHT = 47
 #: Below this width the tools leave the header bar for a bar of their own.
 NARROW_WIDTH = 760
+#: …plus this much while the header also shows the output size.
+SIZE_BADGE_WIDTH = 140
 #: The window never opens smaller than this, however tiny the image.
 MIN_WIDTH, MIN_HEIGHT = 640, 400
 #: …nor larger than this share of the monitor.
@@ -88,6 +90,14 @@ class Window(Adw.ApplicationWindow):
                                        valign=Gtk.Align.CENTER)
         self._folder_badge.add_css_class("accent")
         header.pack_end(self._folder_badge)
+        # Shown only while a resize is in effect; the canvas doesn't show it.
+        self._size_badge = Gtk.Button(
+            valign=Gtk.Align.CENTER, visible=False,
+            tooltip_text=_("Output size — click to change"))
+        self._size_badge.add_css_class("flat")
+        self._size_badge.add_css_class("numeric")
+        self._size_badge.set_action_name("win.resize-custom")
+        header.pack_end(self._size_badge)
         self._update_save_folder()
 
         copy_button = Gtk.Button(icon_name="drew-copy-symbolic",
@@ -102,6 +112,21 @@ class Window(Adw.ApplicationWindow):
         file.append(_("Save and Show in Folder"), "win.save-show")
         file.append(_("Save and Copy Path"), "win.save-copy-path")
         menu.append_section(None, file)
+        sizes = Gio.Menu()
+        presets = Gio.Menu()
+        presets.append(_("Original Size"), "win.resize('')")
+        for percent in (75, 50, 25):
+            presets.append(f"{percent}%", f"win.resize('{percent}%')")
+        for width in (1920, 1280, 800):
+            presets.append(_("{width} px Wide").format(width=width),
+                           f"win.resize('{width}w')")
+        sizes.append_section(None, presets)
+        custom = Gio.Menu()
+        custom.append(_("Custom…"), "win.resize-custom")
+        sizes.append_section(None, custom)
+        output = Gio.Menu()
+        output.append_submenu(_("Resize"), sizes)
+        menu.append_section(None, output)
         pin = Gio.Menu()
         pin.append(_("Pin to Screen"), "win.pin")
         menu.append_section(None, pin)
@@ -162,7 +187,7 @@ class Window(Adw.ApplicationWindow):
         self.set_content(view)
 
         self._header = header
-        breakpoint = Adw.Breakpoint.new(
+        self._breakpoint = breakpoint = Adw.Breakpoint.new(
             Adw.BreakpointCondition.parse(f"max-width: {NARROW_WIDTH}px"))
         breakpoint.connect("apply", lambda *_: self._place_tools(narrow=True))
         breakpoint.connect("unapply", lambda *_: self._place_tools(narrow=False))
@@ -187,6 +212,10 @@ class Window(Adw.ApplicationWindow):
             self.lookup_action(name).set_enabled(has_doc)
         self.lookup_action("copy").set_enabled(has_doc)
         self.lookup_action("pin").set_enabled(has_doc)
+        self.lookup_action("resize").set_enabled(has_doc)
+        self.lookup_action("resize-custom").set_enabled(has_doc)
+        # Each image starts at its own size.
+        self._set_resize(doc.resize if has_doc else "")
         for name in ("zoom-in", "zoom-out", "zoom-100", "zoom-fit"):
             self.lookup_action(name).set_enabled(has_doc)
         self._tools.set_sensitive(has_doc)
@@ -242,6 +271,7 @@ class Window(Adw.ApplicationWindow):
             ("preferences", self._on_preferences),
             ("copy", self._on_copy),
             ("pin", self._on_pin),
+            ("resize-custom", self._on_resize_custom),
             ("undo", lambda *_: self.canvas.undo()),
             ("redo", lambda *_: self.canvas.redo()),
             ("zoom-in", lambda *_: self.canvas.zoom_by(1.25)),
@@ -257,6 +287,12 @@ class Window(Adw.ApplicationWindow):
             "tool", GLib.VariantType("s"), GLib.Variant("s", "select"))
         tool.connect("change-state", self._on_tool_action)
         self.add_action(tool)
+
+        size = Gio.SimpleAction.new_stateful(
+            "resize", GLib.VariantType("s"), GLib.Variant("s", ""))
+        size.connect("change-state",
+                     lambda _a, value: self._set_resize(value.get_string()))
+        self.add_action(size)
 
         delete = Gio.SimpleAction.new("delete", None)
         delete.connect("activate", lambda *_: self.canvas.delete_selection())
@@ -325,6 +361,68 @@ class Window(Adw.ApplicationWindow):
     def _on_history_changed(self, canvas):
         self.lookup_action("undo").set_enabled(canvas.history.can_undo)
         self.lookup_action("redo").set_enabled(canvas.history.can_redo)
+        # Cropping changes what the resize works out to.
+        self._update_size_badge()
+
+    # ---------------------------------------------------------------- resize
+
+    def _set_resize(self, size):
+        self.lookup_action("resize").set_state(GLib.Variant("s", size))
+        if self.doc is not None:
+            self.doc.resize = size
+        self._update_size_badge()
+
+    def _update_size_badge(self):
+        active = self.doc is not None and bool(self.doc.resize)
+        if active:
+            width, height = self.doc.output_size()
+            self._size_badge.set_label(f"→ {width} × {height}")
+        if active == self._size_badge.get_visible():
+            return
+        self._size_badge.set_visible(active)
+        limit = NARROW_WIDTH + (SIZE_BADGE_WIDTH if active else 0)
+        self._breakpoint.set_condition(
+            Adw.BreakpointCondition.parse(f"max-width: {limit}px"))
+
+    def _on_resize_custom(self, *_args):
+        entry = Gtk.Entry(text=self.doc.resize, activates_default=True,
+                          placeholder_text="600w, 800h, 20%, 1200x800")
+        preview = Gtk.Label()
+        preview.add_css_class("dim-label")
+        preview.add_css_class("numeric")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.append(entry)
+        box.append(preview)
+        dialog = Adw.AlertDialog(
+            heading=_("Resize"),
+            body=_("Width (600w), height (800h), percentage (20%) or a box to fit into (1200x800). Applied when saving, copying or pinning."),
+            extra_child=box, default_response="resize", close_response="cancel")
+        dialog.add_response("cancel", _("Cancel"))
+        dialog.add_response("resize", _("Resize"))
+        dialog.set_response_appearance("resize",
+                                       Adw.ResponseAppearance.SUGGESTED)
+
+        def on_changed(*_args):
+            # Empty means no resize, so clearing the field is a way back.
+            text = entry.get_text().strip()
+            size = resize.parse(text) if text else ""
+            dialog.set_response_enabled("resize", size is not None)
+            if size is None:
+                preview.set_label(_("Not a size"))
+                return
+            old_w, old_h = self.doc.output_size("")
+            new_w, new_h = self.doc.output_size(size)
+            preview.set_label(f"{old_w} × {old_h} → {new_w} × {new_h}")
+
+        def on_response(_dialog, response):
+            if response == "resize":
+                self._set_resize(resize.parse(entry.get_text()) or "")
+
+        entry.connect("changed", on_changed)
+        dialog.connect("response", on_response)
+        on_changed()
+        dialog.set_focus(entry)
+        dialog.present(self)
 
     def _on_zoom_changed(self, _canvas, zoom):
         if self.doc is None:
@@ -344,7 +442,8 @@ class Window(Adw.ApplicationWindow):
         PreferencesDialog(self.settings).present(self)
 
     def _on_key(self, _controller, keyval, _keycode, state):
-        if self.doc is None:
+        # Keys a dialog's entry leaves over (Up, Down) aren't for the canvas.
+        if self.doc is None or self.get_visible_dialog() is not None:
             return False
         step = 10 if state & Gdk.ModifierType.SHIFT_MASK else 1
         nudge = {

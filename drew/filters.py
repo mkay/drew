@@ -1,9 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Kreuder <mk@singular.de>
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Blur and pixelate a region of a Cairo surface, via Pillow.
+"""Blur or pixelate a region of a Cairo surface, or scale all of it, via
+Pillow.
 
-Results are cached per annotation (in a weak dict, so the model objects
+Region results are cached per annotation (in a weak dict, so the model objects
 stay plain data that undo can deep-copy), keyed by everything that affects
 them, so dragging a region only recomputes when it actually changes.
 """
@@ -41,6 +42,14 @@ def region_surface(source, blur, image_w, image_h):
     surface = _to_surface(image)
     _cache[blur] = (key, surface)
     return surface, x0, y0
+
+
+def scale_surface(source, width, height):
+    """`source` resampled to width × height. Lanczos rather than Cairo's own
+    scaling, to keep the small text of a screenshot legible."""
+    image = _crop(source, 0, 0, source.get_width(), source.get_height())
+    return _to_surface(image.resize((width, height),
+                                    Image.Resampling.LANCZOS))
 
 
 def _crop(source, x, y, w, h):

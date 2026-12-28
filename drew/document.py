@@ -21,6 +21,7 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib
 
+from drew import resize
 from drew.model import Crop, Marker, Region
 
 
@@ -33,6 +34,9 @@ class Document:
         #: title only — saving never overwrites the input.
         self.source_path = source_path
         self.annotations = []
+        #: Output size as `resize.parse` returns it; "" for the image's own.
+        #: Applied on export only, so nothing here is ever resampled.
+        self.resize = ""
 
     def add(self, annotation):
         if isinstance(annotation, Crop):
@@ -59,6 +63,12 @@ class Document:
         if x1 <= x0 or y1 <= y0:
             return 0, 0, self.width, self.height
         return x0, y0, x1 - x0, y1 - y0
+
+    def output_size(self, size=None):
+        """(w, h) of the exported image: the output bounds, resized — to
+        `size` if given, else to the document's own setting."""
+        _x, _y, w, h = self.output_bounds()
+        return resize.apply(self.resize if size is None else size, w, h)
 
     def remove(self, annotation):
         self.annotations.remove(annotation)
